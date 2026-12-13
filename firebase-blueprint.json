@@ -1,0 +1,94 @@
+{
+  "entities": {
+    "UserStudyProfile": {
+      "title": "UserStudyProfile",
+      "description": "User-scoped study streak, daily solve counters, and exam focus preferences synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown in profile." },
+        "streakCount": { "type": "integer", "description": "Current consecutive study days streak." },
+        "lastStudyDay": { "type": "string", "description": "ISO date YYYY-MM-DD of the most recent solved question." },
+        "todaySolvedCount": { "type": "integer", "description": "Questions solved today." },
+        "totalSolvedCount": { "type": "integer", "description": "Lifetime questions solved." },
+        "examFocusList": { "type": "array", "description": "Selected exam focus targets (max 8)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "streakCount",
+        "lastStudyDay",
+        "todaySolvedCount",
+        "totalSolvedCount",
+        "examFocusList",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedQuestion": {
+      "title": "SyncedQuestion",
+      "description": "Cloud-synced structured solution record, exam importance metadata, mastery state, spaced repetition schedule, and personal notes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "subject": { "type": "string", "description": "Subject name such as Physics, Chemistry, Mathematics, or Engineering." },
+        "chapter": { "type": "string", "description": "Chapter name." },
+        "topic": { "type": "string", "description": "Exact topic and subtopic." },
+        "examCategory": { "type": "string", "description": "Exam category label." },
+        "difficulty": { "type": "string", "enum": ["BASIC", "MODERATE", "TOUGH"] },
+        "targetTimeMinutes": { "type": "integer", "description": "Recommended exam solve time in minutes." },
+        "importanceLevel": { "type": "string", "enum": ["VERY_IMPORTANT", "IMPORTANT", "NOT_IMPORTANT", "NEGLIGIBLE"] },
+        "importanceReasoning": { "type": "string", "description": "Exam relevance reasoning." },
+        "questionSummary": { "type": "string", "description": "Plain-English summary of what the question is asking." },
+        "finalAnswer": { "type": "string", "description": "Concise final boxed answer." },
+        "solutionBody": { "type": "string", "description": "Full structured LaTeX solution markdown." },
+        "theorySummary": { "type": "string", "description": "First-principles theory and concept edge cases." },
+        "formulasSummary": { "type": "string", "description": "Key formulas and derivations." },
+        "cheatRules": { "type": "array", "description": "High-yield golden rules (max 20)." },
+        "masteryStatus": { "type": "string", "enum": ["NEED_REVISION", "LEARNING", "MASTERED"] },
+        "repetitionStage": { "type": "integer", "description": "Spaced repetition stage 0..4 (1-3-7-21 day intervals)." },
+        "nextReviewAtMillis": { "type": "integer", "description": "Epoch millis for next spaced repetition review." },
+        "mistakeTag": { "type": "string", "description": "Optional student mistake category tag." },
+        "userNote": { "type": "string", "description": "Optional personal study note." },
+        "practiceCompletedMask": { "type": "integer", "description": "Bitmask 0..15 of mastered practice questions." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "subject",
+        "chapter",
+        "topic",
+        "examCategory",
+        "difficulty",
+        "targetTimeMinutes",
+        "importanceLevel",
+        "importanceReasoning",
+        "questionSummary",
+        "finalAnswer",
+        "solutionBody",
+        "theorySummary",
+        "formulasSummary",
+        "cheatRules",
+        "masteryStatus",
+        "repetitionStage",
+        "nextReviewAtMillis",
+        "practiceCompletedMask",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserStudyProfile" },
+      "description": "Private user study profile and daily streak stats."
+    },
+    "/users/{userId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/SyncedQuestion" },
+      "description": "User's private cloud-synced Question Vault records and mastery progress."
+    }
+  }
+}

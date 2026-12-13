@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">MasterSolve AI</string>
+    <string name="nav_hub">Study Hub</string>
+    <string name="nav_vault">Vault</string>
+    <string name="nav_mastery">Mastery</string>
+    <string name="nav_settings">AI &amp; Settings</string>
+    <string name="action_launch_floating">Launch Floating Tutor</string>
+    <string name="action_stop_floating">Stop Floating Tutor</string>
+    <string name="action_solve_screen">Solve Question (Screen Crop)</string>
+    <string name="action_pick_gallery">Pick from Gallery</string>
+    <string name="action_type_question">Type or Ask Doubt</string>
+    <string name="action_save_question">Save Question</string>
+    <string name="action_generate_sheet">Generate Image of Solution</string>
+    <string name="action_download_gallery">Download to Gallery &amp; Files</string>
+    <string name="action_export_pdf">Export A4 Revision Sheet (PDF)</string>
+    <string name="notif_channel_name">Floating AI Tutor</string>
+    <string name="notif_channel_desc">Keeps the MasterSolve AI floating bubble and on-demand screen capture ready.</string>
+    <string name="notif_title">MasterSolve AI Tutor Active</string>
+    <string name="notif_body">Tap Solve Now to crop any question on screen.</string>
+    <string name="notif_action_solve">Solve Now</string>
+    <string name="notif_action_hide">Hide Bubble</string>
+    <string name="notif_action_stop">Stop Service</string>
+    <string name="offline_banner">You are offline. Saved Vault questions, flashcards, and offline Audio Tutor remain available.</string>
+    <string name="api_consumer_note">Note: Consumer Google AI Pro subscriptions cover Gemini web/app usage and do not cover external API calls. Use Built-in Firebase AI Logic for zero-setup access, or enter a Google AI Studio API key below for Direct Developer API mode.</string>
+</resources>

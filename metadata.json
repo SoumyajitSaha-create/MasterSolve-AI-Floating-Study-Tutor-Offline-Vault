@@ -1,0 +1,6 @@
+{
+  "name": "MasterSolve AI",
+  "description": "Floating AI tutor, Google Lens-style screen cropper, zero-to-mastery KaTeX solver, visual diagram & solution sheet generator, PYQ finder, offline TTS audio tutor, and study mastery tracker for JEE, NEET, and Engineering students.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

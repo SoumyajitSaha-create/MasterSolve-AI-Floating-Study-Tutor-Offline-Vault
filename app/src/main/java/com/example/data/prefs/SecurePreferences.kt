@@ -1,0 +1,281 @@
+package com.example.data.prefs
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import android.util.Log
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AiConnectionMode
+import com.example.data.model.AppSettings
+import com.example.data.model.ExamFocus
+import com.example.data.model.ImageModelOption
+import com.example.data.model.ReasoningModelOption
+import com.example.data.model.StudyStats
+import com.example.data.model.ThinkingDepth
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.security.KeyStore
+import java.time.LocalDate
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "mastersolve_settings"
+)
+
+class SecurePreferences(private val context: Context) {
+
+    private val encryptedPrefs = context.getSharedPreferences(
+        "mastersolve_secure_vault",
+        Context.MODE_PRIVATE
+    )
+
+    companion object {
+        private const val TAG = "SecurePreferences"
+        private const val KEYSTORE_ALIAS = "mastersolve_gemini_api_key_aes"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val AES_TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val PREF_API_KEY_CIPHER = "gemini_api_key_cipher"
+        private const val PREF_API_KEY_IV = "gemini_api_key_iv"
+
+        private val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
+        private val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        private val KEY_EXAM_FOCUS_SET = stringSetPreferencesKey("exam_focus_set")
+        private val KEY_ACTIVE_EXAM = stringPreferencesKey("active_exam")
+        private val KEY_CONNECTION_MODE = stringPreferencesKey("connection_mode")
+        private val KEY_REASONING_MODEL = stringPreferencesKey("reasoning_model")
+        private val KEY_THINKING_DEPTH = stringPreferencesKey("thinking_depth")
+        private val KEY_IMAGE_MODEL = stringPreferencesKey("image_model")
+        private val KEY_AUTO_DIAGRAMS = booleanPreferencesKey("auto_diagrams")
+        private val KEY_CLOUD_SYNC = booleanPreferencesKey("cloud_sync")
+        private val KEY_BUBBLE_SIZE = floatPreferencesKey("bubble_size")
+        private val KEY_BUBBLE_OPACITY = floatPreferencesKey("bubble_opacity")
+        private val KEY_WINDOW_OPACITY = floatPreferencesKey("window_opacity")
+        private val KEY_TTS_SPEED = floatPreferencesKey("tts_speed")
+        private val KEY_TTS_LANG = stringPreferencesKey("tts_lang")
+        private val KEY_POMO_WORK = intPreferencesKey("pomo_work")
+        private val KEY_POMO_BREAK = intPreferencesKey("pomo_break")
+
+        // Local Study Stats
+        private val KEY_STREAK = intPreferencesKey("study_streak")
+        private val KEY_LAST_DAY = stringPreferencesKey("last_study_day")
+        private val KEY_TODAY_SOLVED = intPreferencesKey("today_solved")
+        private val KEY_TOTAL_SOLVED = intPreferencesKey("total_solved")
+    }
+
+    val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
+        val focusStrings = prefs[KEY_EXAM_FOCUS_SET]
+        val examFocusSet = if (focusStrings.isNullOrEmpty()) {
+            setOf(ExamFocus.JEE_MAIN, ExamFocus.JEE_ADVANCED)
+        } else {
+            focusStrings.map { ExamFocus.fromNameOrDefault(it) }.toSet()
+        }
+        val connectionMode = AiConnectionMode.fromNameOrDefault(prefs[KEY_CONNECTION_MODE])
+        val defaultModel = if (connectionMode == AiConnectionMode.FIREBASE_AI_LOGIC) {
+            ReasoningModelOption.GEMINI_4_HYDROGEN
+        } else {
+            ReasoningModelOption.GEMINI_4_NEON
+        }
+        AppSettings(
+            darkTheme = prefs[KEY_DARK_THEME] ?: true,
+            onboardingCompleted = prefs[KEY_ONBOARDING_DONE] ?: false,
+            examFocusSet = examFocusSet,
+            activeExamMode = ExamFocus.fromNameOrDefault(prefs[KEY_ACTIVE_EXAM]),
+            connectionMode = connectionMode,
+            reasoningModel = ReasoningModelOption.fromModelId(prefs[KEY_REASONING_MODEL], defaultModel),
+            thinkingDepth = ThinkingDepth.fromValue(prefs[KEY_THINKING_DEPTH]),
+            imageModel = ImageModelOption.fromModelId(prefs[KEY_IMAGE_MODEL]),
+            autoGenerateDiagrams = prefs[KEY_AUTO_DIAGRAMS] ?: true,
+            cloudSyncEnabled = prefs[KEY_CLOUD_SYNC] ?: true,
+            bubbleSizeDp = prefs[KEY_BUBBLE_SIZE] ?: 58f,
+            bubbleOpacity = prefs[KEY_BUBBLE_OPACITY] ?: 0.92f,
+            floatingWindowOpacity = prefs[KEY_WINDOW_OPACITY] ?: 0.96f,
+            ttsSpeed = prefs[KEY_TTS_SPEED] ?: 1.0f,
+            ttsLanguageTag = prefs[KEY_TTS_LANG] ?: "en-IN",
+            pomodoroWorkMinutes = prefs[KEY_POMO_WORK] ?: 25,
+            pomodoroBreakMinutes = prefs[KEY_POMO_BREAK] ?: 5
+        )
+    }
+
+    val studyStatsFlow: Flow<StudyStats> = context.settingsDataStore.data.map { prefs ->
+        val today = LocalDate.now().toString()
+        val lastDay = prefs[KEY_LAST_DAY] ?: ""
+        val todayCount = if (lastDay == today) prefs[KEY_TODAY_SOLVED] ?: 0 else 0
+        StudyStats(
+            streakCount = prefs[KEY_STREAK] ?: 0,
+            lastStudyDay = lastDay,
+            todaySolvedCount = todayCount,
+            totalSolvedCount = prefs[KEY_TOTAL_SOLVED] ?: 0
+        )
+    }
+
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        context.settingsDataStore.edit { prefs ->
+            val currentFocus = prefs[KEY_EXAM_FOCUS_SET]?.map { ExamFocus.fromNameOrDefault(it) }?.toSet()
+                ?: setOf(ExamFocus.JEE_MAIN, ExamFocus.JEE_ADVANCED)
+            val currentMode = AiConnectionMode.fromNameOrDefault(prefs[KEY_CONNECTION_MODE])
+            val currentDefaultModel = if (currentMode == AiConnectionMode.FIREBASE_AI_LOGIC) {
+                ReasoningModelOption.GEMINI_4_HYDROGEN
+            } else {
+                ReasoningModelOption.GEMINI_4_NEON
+            }
+            val current = AppSettings(
+                darkTheme = prefs[KEY_DARK_THEME] ?: true,
+                onboardingCompleted = prefs[KEY_ONBOARDING_DONE] ?: false,
+                examFocusSet = currentFocus,
+                activeExamMode = ExamFocus.fromNameOrDefault(prefs[KEY_ACTIVE_EXAM]),
+                connectionMode = currentMode,
+                reasoningModel = ReasoningModelOption.fromModelId(prefs[KEY_REASONING_MODEL], currentDefaultModel),
+                thinkingDepth = ThinkingDepth.fromValue(prefs[KEY_THINKING_DEPTH]),
+                imageModel = ImageModelOption.fromModelId(prefs[KEY_IMAGE_MODEL]),
+                autoGenerateDiagrams = prefs[KEY_AUTO_DIAGRAMS] ?: true,
+                cloudSyncEnabled = prefs[KEY_CLOUD_SYNC] ?: true,
+                bubbleSizeDp = prefs[KEY_BUBBLE_SIZE] ?: 58f,
+                bubbleOpacity = prefs[KEY_BUBBLE_OPACITY] ?: 0.92f,
+                floatingWindowOpacity = prefs[KEY_WINDOW_OPACITY] ?: 0.96f,
+                ttsSpeed = prefs[KEY_TTS_SPEED] ?: 1.0f,
+                ttsLanguageTag = prefs[KEY_TTS_LANG] ?: "en-IN",
+                pomodoroWorkMinutes = prefs[KEY_POMO_WORK] ?: 25,
+                pomodoroBreakMinutes = prefs[KEY_POMO_BREAK] ?: 5
+            )
+            val updated = transform(current)
+            prefs[KEY_DARK_THEME] = updated.darkTheme
+            prefs[KEY_ONBOARDING_DONE] = updated.onboardingCompleted
+            prefs[KEY_EXAM_FOCUS_SET] = updated.examFocusSet.map { it.name }.toSet()
+            prefs[KEY_ACTIVE_EXAM] = updated.activeExamMode.name
+            prefs[KEY_CONNECTION_MODE] = updated.connectionMode.name
+            prefs[KEY_REASONING_MODEL] = updated.reasoningModel.modelId
+            prefs[KEY_THINKING_DEPTH] = updated.thinkingDepth.apiValue
+            prefs[KEY_IMAGE_MODEL] = updated.imageModel.modelId
+            prefs[KEY_AUTO_DIAGRAMS] = updated.autoGenerateDiagrams
+            prefs[KEY_CLOUD_SYNC] = updated.cloudSyncEnabled
+            prefs[KEY_BUBBLE_SIZE] = updated.bubbleSizeDp
+            prefs[KEY_BUBBLE_OPACITY] = updated.bubbleOpacity
+            prefs[KEY_WINDOW_OPACITY] = updated.floatingWindowOpacity
+            prefs[KEY_TTS_SPEED] = updated.ttsSpeed
+            prefs[KEY_TTS_LANG] = updated.ttsLanguageTag
+            prefs[KEY_POMO_WORK] = updated.pomodoroWorkMinutes
+            prefs[KEY_POMO_BREAK] = updated.pomodoroBreakMinutes
+        }
+    }
+
+    suspend fun recordQuestionSolved(): StudyStats {
+        var result = StudyStats()
+        context.settingsDataStore.edit { prefs ->
+            val today = LocalDate.now()
+            val todayStr = today.toString()
+            val yesterdayStr = today.minusDays(1).toString()
+            val lastDay = prefs[KEY_LAST_DAY] ?: ""
+            val currentStreak = prefs[KEY_STREAK] ?: 0
+            val newStreak = when (lastDay) {
+                todayStr -> maxOf(1, currentStreak)
+                yesterdayStr -> currentStreak + 1
+                else -> 1
+            }
+            val newToday = if (lastDay == todayStr) (prefs[KEY_TODAY_SOLVED] ?: 0) + 1 else 1
+            val newTotal = (prefs[KEY_TOTAL_SOLVED] ?: 0) + 1
+
+            prefs[KEY_STREAK] = newStreak
+            prefs[KEY_LAST_DAY] = todayStr
+            prefs[KEY_TODAY_SOLVED] = newToday
+            prefs[KEY_TOTAL_SOLVED] = newTotal
+
+            result = StudyStats(
+                streakCount = newStreak,
+                lastStudyDay = todayStr,
+                todaySolvedCount = newToday,
+                totalSolvedCount = newTotal
+            )
+        }
+        return result
+    }
+
+    suspend fun mergeRemoteStats(remote: StudyStats) {
+        context.settingsDataStore.edit { prefs ->
+            val localTotal = prefs[KEY_TOTAL_SOLVED] ?: 0
+            val localStreak = prefs[KEY_STREAK] ?: 0
+            if (remote.totalSolvedCount > localTotal) {
+                prefs[KEY_TOTAL_SOLVED] = remote.totalSolvedCount
+            }
+            if (remote.streakCount > localStreak) {
+                prefs[KEY_STREAK] = remote.streakCount
+            }
+            if (remote.lastStudyDay > (prefs[KEY_LAST_DAY] ?: "")) {
+                prefs[KEY_LAST_DAY] = remote.lastStudyDay
+                prefs[KEY_TODAY_SOLVED] = remote.todaySolvedCount
+            }
+        }
+    }
+
+    // Hardware-backed Android Keystore AES-256-GCM encryption for optional user-supplied Gemini API key
+    fun saveDirectApiKey(rawKey: String) {
+        val trimmed = rawKey.trim()
+        if (trimmed.isEmpty()) {
+            encryptedPrefs.edit()
+                .remove(PREF_API_KEY_CIPHER)
+                .remove(PREF_API_KEY_IV)
+                .apply()
+            return
+        }
+        try {
+            val secretKey = getOrCreateSecretKey()
+            val cipher = Cipher.getInstance(AES_TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+            val encryptedBytes = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
+            val iv = cipher.iv
+            encryptedPrefs.edit()
+                .putString(PREF_API_KEY_CIPHER, Base64.encodeToString(encryptedBytes, Base64.NO_WRAP))
+                .putString(PREF_API_KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .apply()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to encrypt API key via Keystore", e)
+        }
+    }
+
+    fun getDirectApiKey(): String {
+        val cipherB64 = encryptedPrefs.getString(PREF_API_KEY_CIPHER, null) ?: return ""
+        val ivB64 = encryptedPrefs.getString(PREF_API_KEY_IV, null) ?: return ""
+        return try {
+            val secretKey = getOrCreateSecretKey()
+            val cipher = Cipher.getInstance(AES_TRANSFORMATION)
+            val iv = Base64.decode(ivB64, Base64.NO_WRAP)
+            val encrypted = Base64.decode(cipherB64, Base64.NO_WRAP)
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to decrypt API key from Keystore", e)
+            ""
+        }
+    }
+
+    fun hasDirectApiKey(): Boolean = getDirectApiKey().isNotBlank()
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getEntry(KEYSTORE_ALIAS, null) as? KeyStore.SecretKeyEntry
+        if (existing != null) return existing.secretKey
+
+        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            KEYSTORE_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        keyGenerator.init(spec)
+        return keyGenerator.generateKey()
+    }
+}

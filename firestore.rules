@@ -1,0 +1,145 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.streakCount is int && data.streakCount >= 0 && data.streakCount <= 100000 &&
+             data.lastStudyDay is string && data.lastStudyDay.size() <= 32 &&
+             data.todaySolvedCount is int && data.todaySolvedCount >= 0 && data.todaySolvedCount <= 10000 &&
+             data.totalSolvedCount is int && data.totalSolvedCount >= 0 && data.totalSolvedCount <= 1000000 &&
+             data.examFocusList is list && data.examFocusList.size() <= 8 &&
+             (data.examFocusList.size() == 0 || data.examFocusList[0] is string) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedQuestion(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             data.chapter is string && data.chapter.size() >= 1 && data.chapter.size() <= 160 &&
+             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 200 &&
+             data.examCategory is string && data.examCategory.size() >= 1 && data.examCategory.size() <= 80 &&
+             data.difficulty is string && data.difficulty in ['BASIC', 'MODERATE', 'TOUGH'] &&
+             data.targetTimeMinutes is int && data.targetTimeMinutes >= 1 && data.targetTimeMinutes <= 180 &&
+             data.importanceLevel is string && data.importanceLevel in ['VERY_IMPORTANT', 'IMPORTANT', 'NOT_IMPORTANT', 'NEGLIGIBLE'] &&
+             data.importanceReasoning is string && data.importanceReasoning.size() <= 1500 &&
+             data.questionSummary is string && data.questionSummary.size() >= 1 && data.questionSummary.size() <= 3000 &&
+             data.finalAnswer is string && data.finalAnswer.size() <= 2000 &&
+             data.solutionBody is string && data.solutionBody.size() <= 60000 &&
+             data.theorySummary is string && data.theorySummary.size() <= 30000 &&
+             data.formulasSummary is string && data.formulasSummary.size() <= 30000 &&
+             data.cheatRules is list && data.cheatRules.size() <= 20 &&
+             (data.cheatRules.size() == 0 || data.cheatRules[0] is string) &&
+             data.masteryStatus is string && data.masteryStatus in ['NEED_REVISION', 'LEARNING', 'MASTERED'] &&
+             data.repetitionStage is int && data.repetitionStage >= 0 && data.repetitionStage <= 4 &&
+             data.nextReviewAtMillis is int && data.nextReviewAtMillis >= 0 &&
+             (!('mistakeTag' in data) || data.mistakeTag == null || (data.mistakeTag is string && data.mistakeTag.size() <= 100)) &&
+             (!('userNote' in data) || data.userNote == null || (data.userNote is string && data.userNote.size() <= 2000)) &&
+             data.practiceCompletedMask is int && data.practiceCompletedMask >= 0 && data.practiceCompletedMask <= 15 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'streakCount', 'lastStudyDay',
+                         'todaySolvedCount', 'totalSolvedCount', 'examFocusList',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'streakCount', 'lastStudyDay',
+                         'todaySolvedCount', 'totalSolvedCount', 'examFocusList',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidUserProfile(incoming()) &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'streakCount', 'lastStudyDay',
+                         'todaySolvedCount', 'totalSolvedCount', 'examFocusList',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /questions/{questionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(questionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(questionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'subject', 'chapter', 'topic', 'examCategory',
+                           'difficulty', 'targetTimeMinutes', 'importanceLevel',
+                           'importanceReasoning', 'questionSummary', 'finalAnswer',
+                           'solutionBody', 'theorySummary', 'formulasSummary',
+                           'cheatRules', 'masteryStatus', 'repetitionStage',
+                           'nextReviewAtMillis', 'practiceCompletedMask',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'subject', 'chapter', 'topic', 'examCategory',
+                           'difficulty', 'targetTimeMinutes', 'importanceLevel',
+                           'importanceReasoning', 'questionSummary', 'finalAnswer',
+                           'solutionBody', 'theorySummary', 'formulasSummary',
+                           'cheatRules', 'masteryStatus', 'repetitionStage',
+                           'nextReviewAtMillis', 'mistakeTag', 'userNote',
+                           'practiceCompletedMask', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSyncedQuestion(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidSyncedQuestion(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(questionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'masteryStatus', 'repetitionStage', 'nextReviewAtMillis',
+                           'mistakeTag', 'userNote', 'practiceCompletedMask',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(questionId);
+      }
+    }
+  }
+}
